@@ -1,0 +1,240 @@
+# INFRA + external-vendor mocks — all PULL-ONLY images (no local build needed).
+# Bring this up first; it is long-lived. Services connect to it over the shared
+# `katixo` network by hostname (kafka, aerospike, mock-*).
+#
+#   docker compose -f docker-compose.infra.yml up -d
+#
+# With infra up you can run the KATIXO services either as containers
+# (docker-compose.services.yml) OR straight from your IDE / `./gradlew bootRun`.
+#
+# Host ports: kafka 9092 + 29092 · kafka-ui 8085 · cloudbeaver 8978 ·
+# aerospike 3000-3002 · mock-posidex 19101 · mock-cibil 19102 · mock-fico 19103 ·
+# mock-nsdl 19104 · mock-karza 19105 · mock-finnone(Oracle) 1521.
+#
+# Browser UIs: Kafka -> http://localhost:8085 ; SQL/Oracle -> http://localhost:8978.
+# Aerospike has no free CE web UI; inspect it with ./demo.sh aql (or asadm).
+
+networks:
+  katixo:
+    name: katixo          # a stable, shared docker network both compose files attach to
+
+volumes:
+  cloudbeaver-data:     # persists CloudBeaver's saved connections + admin login
+
+services:
+  aerospike:
+    image: aerospike/aerospike-server:7.2.0.1
+    container_name: katixo-aerospike
+    networks: [katixo]
+    ports:
+      - "3000:3000"
+      - "3001:3001"
+      - "3002:3002"
+    # The aerospike image entrypoint regenerates /etc/aerospike/aerospike.conf from
+    # its bundled template on EVERY start, so mounting our config there is futile
+    # (and a :ro mount makes that rewrite fail and crash-loop on Docker 29). Mount
+    # our real config at a SIDE path the entrypoint never touches and point asd there.
+    command: ["--config-file", "/etc/aerospike/katixo.conf"]
+    volumes:
+      - ./infra/aerospike/aerospike.conf:/etc/aerospike/katixo.conf:ro
+    healthcheck:
+      test: ["CMD", "asinfo", "-v", "status"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: katixo-kafka
+    networks: [katixo]
+    ports:
+      - "9092:9092"     # in-cluster listener (also reachable from host as localhost:9092)
+      - "29092:29092"   # host listener for host-run tools/tests / bootRun
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092,HOST://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,HOST://localhost:29092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      CLUSTER_ID: katixo-slice1-cluster-0001
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Browser UI for Kafka — browse topics/messages/consumer groups at
+  # http://localhost:8085 (e.g. watch orig.decision.v1 and cap.*.response.v1).
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: katixo-kafka-ui
+    networks: [katixo]
+    ports:
+      - "8085:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: katixo
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      DYNAMIC_CONFIG_ENABLED: "true"
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  # Web SQL UI for the relational DBs (FinnOne/Oracle, and any JDBC source) at
+  # http://localhost:8978. First run: create an admin user in the browser, then add
+  # a connection — Oracle host=mock-finnone port=1521 service=XEPDB1 user/pass=finnone.
+  cloudbeaver:
+    image: dbeaver/cloudbeaver:latest
+    container_name: katixo-cloudbeaver
+    networks: [katixo]
+    ports:
+      - "8978:8978"
+    volumes:
+      - cloudbeaver-data:/opt/cloudbeaver/workspace
+
+  # --- external-vendor mocks (WireMock + Oracle-XE; real protocol, fixtures) ------
+
+  mock-posidex:
+    image: wiremock/wiremock:3.9.1
+    container_name: katixo-mock-posidex
+    networks: [katixo]
+    # --disable-http2-plain: the capability HTTP adapters use the JDK HttpClient,
+    # which upgrades to HTTP/2 cleartext (h2c); WireMock 3.9.1 mishandles that and
+    # the connection EOFs. Disabling h2c forces a clean HTTP/1.1 fallback.
+    command: ["--port", "8080", "--disable-banner", "--disable-http2-plain"]
+    ports: ["19101:8080"]
+    volumes:
+      - ./infra/mock-vendors/posidex/mappings:/home/wiremock/mappings:ro
+
+  mock-cibil:
+    image: wiremock/wiremock:3.9.1
+    container_name: katixo-mock-cibil
+    networks: [katixo]
+    # --disable-http2-plain: the capability HTTP adapters use the JDK HttpClient,
+    # which upgrades to HTTP/2 cleartext (h2c); WireMock 3.9.1 mishandles that and
+    # the connection EOFs. Disabling h2c forces a clean HTTP/1.1 fallback.
+    command: ["--port", "8080", "--disable-banner", "--disable-http2-plain"]
+    ports: ["19102:8080"]
+    volumes:
+      - ./infra/mock-vendors/cibil/mappings:/home/wiremock/mappings:ro
+
+  mock-fico:
+    image: wiremock/wiremock:3.9.1
+    container_name: katixo-mock-fico
+    networks: [katixo]
+    # --disable-http2-plain: the capability HTTP adapters use the JDK HttpClient,
+    # which upgrades to HTTP/2 cleartext (h2c); WireMock 3.9.1 mishandles that and
+    # the connection EOFs. Disabling h2c forces a clean HTTP/1.1 fallback.
+    command: ["--port", "8080", "--disable-banner", "--disable-http2-plain"]
+    ports: ["19103:8080"]
+    volumes:
+      - ./infra/mock-vendors/fico/mappings:/home/wiremock/mappings:ro
+
+  mock-nsdl:
+    image: wiremock/wiremock:3.9.1
+    container_name: katixo-mock-nsdl
+    networks: [katixo]
+    # --disable-http2-plain: the capability HTTP adapters use the JDK HttpClient,
+    # which upgrades to HTTP/2 cleartext (h2c); WireMock 3.9.1 mishandles that and
+    # the connection EOFs. Disabling h2c forces a clean HTTP/1.1 fallback.
+    command: ["--port", "8080", "--disable-banner", "--disable-http2-plain"]
+    ports: ["19104:8080"]
+    volumes:
+      - ./infra/mock-vendors/nsdl/mappings:/home/wiremock/mappings:ro
+
+  mock-karza:
+    image: wiremock/wiremock:3.9.1
+    container_name: katixo-mock-karza
+    networks: [katixo]
+    # --disable-http2-plain: the verification adapter uses RestClient/JDK HttpClient,
+    # which upgrades to HTTP/2 cleartext (h2c); WireMock 3.9.1 mishandles that and the
+    # connection EOFs. Disabling h2c forces a clean HTTP/1.1 fallback.
+    command: ["--port", "8080", "--disable-banner", "--disable-http2-plain"]
+    ports: ["19105:8080"]
+    volumes:
+      - ./infra/mock-vendors/karza/mappings:/home/wiremock/mappings:ro
+
+  # --- capability vendor stubs (WireMock; only the DATA is mocked) -------------
+  mock-devicevalidation:
+    image: wiremock/wiremock:3.9.1
+    container_name: katixo-mock-devicevalidation
+    networks: [katixo]
+    # --disable-http2-plain: the capability uses RestClient/JDK HttpClient
+    # (h2c upgrade); WireMock 3.9.1 mishandles h2c → force clean HTTP/1.1.
+    command: ["--port", "8080", "--disable-banner", "--disable-http2-plain"]
+    ports: ["19106:8080"]
+    volumes:
+      - ./infra/mock-vendors/device-validation/mappings:/home/wiremock/mappings:ro
+
+  mock-fusion:
+    image: wiremock/wiremock:3.9.1
+    container_name: katixo-mock-fusion
+    networks: [katixo]
+    command: ["--port", "8080", "--disable-banner", "--disable-http2-plain"]
+    ports: ["19107:8080"]
+    volumes:
+      - ./infra/mock-vendors/fusion/mappings:/home/wiremock/mappings:ro
+
+  # --- digital-lending SYNC lane vendors (WireMock; only the DATA is mocked) ----
+  mock-imps:
+    image: wiremock/wiremock:3.9.1
+    container_name: katixo-mock-imps
+    networks: [katixo]
+    command: ["--port", "8080", "--disable-banner", "--disable-http2-plain"]
+    ports: ["19110:8080"]
+    volumes:
+      - ./infra/mock-vendors/imps/mappings:/home/wiremock/mappings:ro
+
+  mock-lms:
+    image: wiremock/wiremock:3.9.1
+    container_name: katixo-mock-lms
+    networks: [katixo]
+    command: ["--port", "8080", "--disable-banner", "--disable-http2-plain"]
+    ports: ["19111:8080"]
+    volumes:
+      - ./infra/mock-vendors/lms/mappings:/home/wiremock/mappings:ro
+
+  # --- SFDC user-management org instances (WireMock; only the DATA is mocked) -----
+  # TWO org instances so ORG-targeted egress routing is PROVABLE: a request for ORG_A
+  # must demonstrably hit org-a and ORG_B hit org-b. Each mock's response carries an
+  # "org" field identifying itself, so a caller/test can confirm which one answered.
+  mock-sfdc-org-a:
+    image: wiremock/wiremock:3.9.1
+    container_name: katixo-mock-sfdc-org-a
+    networks: [katixo]
+    command: ["--port", "8080", "--disable-banner", "--disable-http2-plain"]
+    ports: ["19112:8080"]
+    volumes:
+      - ./infra/mock-vendors/sfdc-org-a/mappings:/home/wiremock/mappings:ro
+
+  mock-sfdc-org-b:
+    image: wiremock/wiremock:3.9.1
+    container_name: katixo-mock-sfdc-org-b
+    networks: [katixo]
+    command: ["--port", "8080", "--disable-banner", "--disable-http2-plain"]
+    ports: ["19113:8080"]
+    volumes:
+      - ./infra/mock-vendors/sfdc-org-b/mappings:/home/wiremock/mappings:ro
+
+  mock-finnone:
+    image: gvenzl/oracle-xe:21-slim
+    container_name: katixo-mock-finnone
+    networks: [katixo]
+    environment:
+      ORACLE_PASSWORD: finnone
+      APP_USER: finnone
+      APP_USER_PASSWORD: finnone
+    ports: ["1521:1521"]
+    volumes:
+      - ./infra/mock-vendors/finnone/init:/container-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 20

@@ -1,0 +1,28 @@
+# KATIXO Integration Platform — code ownership (placeholder).
+# Replace teams with real GitHub teams once orgs/teams exist.
+
+# Default
+*                               @katixo-integration/platform-leads
+
+# Build + platform plumbing
+/buildSrc/                      @katixo-integration/platform-leads
+/platform/                      @katixo-integration/platform-leads
+
+# Edges
+/edges/sfdc-ingress-edge/       @katixo-integration/sfdc-edge-team
+/edges/                         @katixo-integration/sfdc-edge-team
+
+# Capabilities
+/capabilities/kyc/              @katixo-integration/kyc-team
+/capabilities/bureau/           @katixo-integration/bureau-team
+/capabilities/scoring/          @katixo-integration/scoring-team
+/capabilities/lending-origination/  @katixo-integration/lending-team
+/capabilities/lending-servicing/    @katixo-integration/lending-team
+/capabilities/customer-party/   @katixo-integration/customer-team
+/capabilities/payments/         @katixo-integration/payments-team
+
+# Orchestration
+/orchestration/                 @katixo-integration/orchestration-team
+
+# Specs
+/docs/                          @katixo-integration/architecture

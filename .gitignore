@@ -1,0 +1,24 @@
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+*.log
+.idea/
+*.iml
+.vscode/
+# Anchor IDE output dirs to the repo root so they don't match source packages
+# like `adapter/out/` (an un-anchored `out/` silently excluded every out-adapter).
+/out/
+/bin/
+
+# host dev-run artifacts (run-services.sh)
+.run/
+
+# fusion-hcm file-batch demo runtime (dropped CSVs, processed ledger) — keep README
+demo/batch-inbox/*
+!demo/batch-inbox/README.txt
+
+# Exclude local binary docs/archives that still contain legacy internal references
+KATIXO_API_Platform_Technology_Controls_*.docx
+KATIXO_Java25_SpringBoot4_Parent_and_Service.zip
+IDFC_FIRST_API_Platform_Technology_Controls_*.docx
+IDFC_Java25_SpringBoot4_Parent_and_Service.zip

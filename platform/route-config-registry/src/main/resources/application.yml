@@ -1,0 +1,24 @@
+server:
+  port: ${SERVER_PORT:8100}   # route-config-registry (platform control-plane)
+
+spring:
+  application:
+    name: route-config-registry
+
+# Aerospike sets crm-api-router-endpoint / crm-api-router-gateway are MOCKED
+# in-memory locally; a real Aerospike adapter swaps in behind RouteConfigStorePort.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+
+# --- Error/flow tracking (added platform-wide) ----------------------------------
+# Readable console pattern incl. the journey correlationId from MDC (when present),
+# so errors are easy to trace across services. Levels overridable via env.
+logging:
+  level:
+    root: ${LOG_LEVEL_ROOT:INFO}
+    com.katixo: ${LOG_LEVEL_APP:INFO}
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [${spring.application.name:-app}] [%X{correlationId:-}] %logger{36} - %msg%n"

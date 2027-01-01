@@ -1,0 +1,39 @@
+server:
+  port: ${SERVER_PORT:8101}   # communications capability (health/metrics only)
+
+spring:
+  application:
+    name: communications
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      auto-offset-reset: earliest
+      # container-managed commits so the DefaultErrorHandler can retry/DLQ a failed send
+      enable-auto-commit: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+katixo:
+  communications:
+    # The topic the SFDC edge routes SENDSMS to (SVCNAME -> topic, config-as-data).
+    sms-topic: ${KATIXO_COMM_SMS_TOPIC:comm.sms.send.v1}
+    group: ${KATIXO_COMM_GROUP:communications}
+    commshub:
+      # CommsHub is an INTERNAL SHARED bank service (the whole bank uses it), NOT an
+      # external vendor. Cap this service's concurrent sends so an OTP burst (e.g.
+      # Diwali) queues as lag instead of flooding a shared resource.
+      max-concurrency: ${KATIXO_COMMSHUB_MAX_CONCURRENCY:4}
+
+logging:
+  level:
+    com.katixo.integration.capabilities.communications: INFO

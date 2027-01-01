@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "POST",
+    "urlPath": "/karza/vahan-rc",
+    "bodyPatterns": [ { "matchesJsonPath": "$[?(@.registrationNumber != 'XX00YY0000')]" } ]
+  },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "jsonBody": {
+      "metadata": { "status": "SUCCESS" },
+      "resource_data": [
+        { "requestId": "req-123", "statusCode": 200,
+          "result": { "registrationNumber": "AB12CD1234", "ownerName": "JOHN DOE",
+                      "rcStatus": "ACTIVE", "blackListStatus": "CLEAR", "insuranceUpto": "2025-01-14" } }
+      ]
+    }
+  }
+}
